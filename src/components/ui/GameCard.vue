@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import type { GameSummary, AccountType } from '@/types/game'
 import type { ComboGame } from '@/types/combo'
 import { useCartStore } from '@/stores/cart'
 import { useCurrency } from '@/composables/useCurrency'
+import { useAccountTypeSelection } from '@/composables/useAccountTypeSelection'
 import { ShoppingCart, Check } from 'lucide-vue-next'
 
 interface Props {
@@ -21,7 +22,13 @@ const isCombo = computed(() => props.comboGames !== undefined && props.comboGame
 
 const cartStore = useCartStore()
 const { formatPrice, getPrice } = useCurrency()
-const selectedAccountType = ref<AccountType>('Principal PS4')
+const {
+  selectedAccountType,
+  tieneStockDisponible,
+  allAccountTypesByVersion,
+  availableAccountTypes,
+  isTypeAvailable
+} = useAccountTypeSelection(() => props.game)
 
 const formatearPrecio = (precio: number): string => {
   return formatPrice(precio)
@@ -39,70 +46,6 @@ const precioConDescuento = computed(() => {
   return precioActual.value
 })
 
-// Verificar si el juego tiene stock disponible
-const tieneStockDisponible = computed(() => {
-  return (props.game.stockAccounts !== undefined && props.game.stockAccounts > 0) || 
-         (props.game.totalCorreos !== undefined && props.game.totalCorreos > 0)
-})
-
-// Determinar qué tipos de cuenta están disponibles según la versión del juego (siempre, para mantener layout)
-const allAccountTypesByVersion = computed<AccountType[]>(() => {
-  const types: AccountType[] = []
-  if (props.game.version === 'PS4' || props.game.version === 'PS4 & PS5') {
-    types.push('Principal PS4', 'Secundaria PS4')
-  }
-  if (props.game.version === 'PS5' || props.game.version === 'PS4 & PS5') {
-    types.push('Principal PS5', 'Secundaria PS5')
-  }
-  return types.length > 0 ? types : ['Principal PS4', 'Secundaria PS4', 'Principal PS5', 'Secundaria PS5']
-})
-
-// Determinar qué tipos de cuenta están disponibles según la versión del juego
-// Solo mostrar si hay stock disponible y tiene slots > 0 para ese tipo específico
-const availableAccountTypes = computed<AccountType[]>(() => {
-  // Si no hay stock, no mostrar ningún tipo de cuenta
-  if (!tieneStockDisponible.value) {
-    return []
-  }
-  
-  const stockByType = props.game.stockByAccountType
-  if (!stockByType) {
-    // Fallback: si no hay información de slots por tipo, mostrar todos según versión
-    return allAccountTypesByVersion.value
-  }
-  
-  // Filtrar solo los tipos de cuenta que tienen slots disponibles (> 0)
-  const types: AccountType[] = []
-  if (props.game.version === 'PS4' || props.game.version === 'PS4 & PS5') {
-    if (stockByType['Principal PS4'] > 0) {
-      types.push('Principal PS4')
-    }
-    if (stockByType['Secundaria PS4'] > 0) {
-      types.push('Secundaria PS4')
-    }
-  }
-  if (props.game.version === 'PS5' || props.game.version === 'PS4 & PS5') {
-    if (stockByType['Principal PS5'] > 0) {
-      types.push('Principal PS5')
-    }
-    if (stockByType['Secundaria PS5'] > 0) {
-      types.push('Secundaria PS5')
-    }
-  }
-  
-  return types
-})
-
-// Asegurar que el tipo seleccionado esté disponible
-watch([() => props.game.version, tieneStockDisponible, () => props.game.stockByAccountType, availableAccountTypes], () => {
-  if (availableAccountTypes.value.length > 0 && !availableAccountTypes.value.includes(selectedAccountType.value)) {
-    selectedAccountType.value = availableAccountTypes.value[0] || 'Principal PS4'
-  } else if (availableAccountTypes.value.length === 0) {
-    // Si no hay tipos disponibles, resetear a un valor por defecto
-    selectedAccountType.value = 'Principal PS4'
-  }
-}, { immediate: true })
-
 const isInCart = computed(() => cartStore.isInCart(props.game.id, selectedAccountType.value))
 const currentQuantity = computed(() => cartStore.getItemQuantity(props.game.id, selectedAccountType.value))
 
@@ -116,27 +59,8 @@ const handleAddToCart = (): void => {
   }
 }
 
-// Obtener texto completo para los botones
-const getVersionLabel = (type: AccountType): string => {
-  const labels: Record<AccountType, string> = {
-    'Principal PS4': 'Principal PS4',
-    'Secundaria PS4': 'Secundaria PS4',
-    'Principal PS5': 'Principal PS5',
-    'Secundaria PS5': 'Secundaria PS5'
-  }
-  return labels[type]
-}
-
-// Obtener descripción completa
-const getVersionDescription = (type: AccountType): string => {
-  const descriptions: Record<AccountType, string> = {
-    'Principal PS4': 'Principal PS4',
-    'Secundaria PS4': 'Secundaria PS4',
-    'Principal PS5': 'Principal PS5',
-    'Secundaria PS5': 'Secundaria PS5'
-  }
-  return descriptions[type]
-}
+// Etiqueta corta para móvil (la plataforma ya se ve en la portada)
+const getShortLabel = (type: AccountType): string => type.split(' ')[0] ?? type
 </script>
 
 <template>
@@ -145,7 +69,7 @@ const getVersionDescription = (type: AccountType): string => {
   >
     <!-- Imagen del juego -->
     <div class="relative bg-base-300 overflow-hidden" style="aspect-ratio: 446 / 537;">
-      <figure class="relative w-full h-full" style="transform: scale(0.9); transform-origin: center;">
+      <figure class="relative w-full h-full origin-center scale-100 sm:scale-90">
         <img 
           v-if="game.foto" 
           :src="game.foto" 
@@ -198,11 +122,11 @@ const getVersionDescription = (type: AccountType): string => {
     </div>
 
     <!-- Contenido de la card -->
-    <div class="card-body p-3 sm:p-4 space-y-2 sm:space-y-3 flex-grow flex flex-col">
+    <div class="card-body p-2 sm:p-4 gap-0 space-y-1.5 sm:space-y-3 flex-grow flex flex-col">
 
 
       <!-- Título del juego/combo -->
-      <h3 class="text-sm sm:text-base font-bold text-white leading-tight line-clamp-2 min-h-[2.25rem] sm:min-h-[2.5rem] flex-grow">
+      <h3 class="text-xs sm:text-base font-bold text-white leading-tight line-clamp-2 min-h-[2rem] sm:min-h-[2.5rem] flex-grow">
         {{ game.nombre }}
       </h3>
 
@@ -227,36 +151,40 @@ const getVersionDescription = (type: AccountType): string => {
         </div>
       </div>
 
-      <!-- Selector de tipo de cuenta - Una columna (siempre presente, deshabilitado si no hay stock) -->
-      <div v-if="showAddToCart && allAccountTypesByVersion.length > 0" class="space-y-1">
-        <div class="flex flex-col gap-1">
+      <!-- Selector de tipo de cuenta (siempre presente, deshabilitado si no hay stock de ese tipo).
+           Móvil: en fila con etiqueta corta; sm+: columna con etiqueta completa -->
+      <div v-if="showAddToCart && allAccountTypesByVersion.length > 0">
+        <div class="grid grid-cols-2 sm:grid-cols-1 gap-1">
           <button
             v-for="type in allAccountTypesByVersion"
             :key="type"
+            type="button"
             @click="selectedAccountType = type"
-            :disabled="!tieneStockDisponible || availableAccountTypes.length === 0 || !availableAccountTypes.includes(type)"
+            :disabled="!isTypeAvailable(type)"
             :class="[
-              'w-full px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-md text-xs sm:text-sm font-bold transition-all duration-200 border text-left touch-manipulation',
-              !tieneStockDisponible || availableAccountTypes.length === 0 || !availableAccountTypes.includes(type)
-                ? 'bg-base-300 text-base-content/40 border-base-300 cursor-not-allowed opacity-60'
-                : selectedAccountType === type 
-                  ? 'bg-primary text-white border-primary shadow-md scale-[1.02] active:scale-[0.98]' 
+              'w-full px-1.5 py-1 sm:px-3 sm:py-2 rounded-md text-[11px] sm:text-sm font-bold transition-all duration-200 border text-center sm:text-left touch-manipulation',
+              !isTypeAvailable(type)
+                ? 'bg-base-300 text-base-content/40 border-base-300 cursor-not-allowed opacity-60 line-through sm:no-underline'
+                : selectedAccountType === type
+                  ? 'bg-primary text-white border-primary shadow-md sm:scale-[1.02] active:scale-[0.98]'
                   : 'bg-base-200 text-base-content/60 border-base-300 hover:bg-base-300 hover:border-primary/30 active:scale-[0.98]'
             ]"
-            :title="!tieneStockDisponible || availableAccountTypes.length === 0 || !availableAccountTypes.includes(type) ? `${getVersionDescription(type)} - Sin disponibilidad` : getVersionDescription(type)"
+            :title="!isTypeAvailable(type) ? `${type} - Sin disponibilidad` : type"
+            :aria-label="!isTypeAvailable(type) ? `${type} - Sin disponibilidad` : type"
           >
-            {{ getVersionLabel(type) }}
+            <span class="sm:hidden">{{ getShortLabel(type) }}</span>
+            <span class="hidden sm:inline">{{ type }}</span>
           </button>
         </div>
       </div>
 
       <!-- Precio y botón -->
-      <div class="space-y-2 sm:space-y-3 pt-2 border-t border-white/10">
+      <div class="space-y-1.5 sm:space-y-3 pt-1.5 sm:pt-2 border-t border-white/10">
         <!-- Precio -->
         <div class="flex flex-col">
-          <span class="text-[10px] sm:text-xs text-base-content/50 mb-0.5 sm:mb-1">Desde</span>
+          <span class="hidden sm:inline text-xs text-base-content/50 mb-1">Desde</span>
           <div class="flex items-baseline gap-1.5 sm:gap-2">
-            <span class="text-xl sm:text-2xl font-black text-white">
+            <span class="text-lg sm:text-2xl font-black text-white">
               {{ formatearPrecio(precioConDescuento) }}
             </span>
             <span 
@@ -278,7 +206,7 @@ const getVersionDescription = (type: AccountType): string => {
         <!-- Indicador de carrito (si está en el carrito) -->
         <div 
           v-if="isInCart" 
-          class="flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs bg-success/10 text-success px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-md sm:rounded-lg border border-success/30"
+          class="flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-xs bg-success/10 text-success px-2 py-1 sm:px-3 sm:py-2 rounded-md sm:rounded-lg border border-success/30"
         >
           <Check :size="12" class="sm:w-3.5 sm:h-3.5" :stroke-width="3" />
           <span class="font-bold">{{ currentQuantity }} en el carrito</span>
@@ -289,7 +217,7 @@ const getVersionDescription = (type: AccountType): string => {
           v-if="showAddToCart && tieneStockDisponible && availableAccountTypes.length > 0"
           @click="handleAddToCart"
           :class="[
-            'group relative w-full font-bold text-xs sm:text-sm h-10 sm:h-12 border-none shadow-lg hover:shadow-2xl transition-all duration-300 rounded-lg sm:rounded-xl overflow-hidden flex items-center justify-center gap-1.5 sm:gap-2 touch-manipulation',
+            'group relative w-full font-bold text-xs sm:text-sm h-9 sm:h-12 border-none shadow-lg hover:shadow-2xl transition-all duration-300 rounded-lg sm:rounded-xl overflow-hidden flex items-center justify-center gap-1.5 sm:gap-2 touch-manipulation',
             isInCart 
               ? 'bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white hover:scale-[1.02] active:scale-[0.98]' 
               : 'bg-gradient-to-r from-yellow-400 via-yellow-500 to-orange-500 hover:from-yellow-500 hover:to-orange-600 text-black hover:scale-[1.02] active:scale-[0.98]'
@@ -304,13 +232,14 @@ const getVersionDescription = (type: AccountType): string => {
           ></div>
           
           <ShoppingCart :size="16" :stroke-width="2.5" class="relative z-10 sm:w-[18px] sm:h-[18px]" />
-          <span class="relative z-10">{{ isInCart ? 'Agregar otra' : 'Añadir al carrito' }}</span>
+          <span class="relative z-10 sm:hidden">{{ isInCart ? 'Otra' : 'Añadir' }}</span>
+          <span class="relative z-10 hidden sm:inline">{{ isInCart ? 'Agregar otra' : 'Añadir al carrito' }}</span>
         </button>
         
         <!-- Mensaje cuando no hay stock disponible o no hay tipos de cuenta disponibles -->
         <div 
           v-if="showAddToCart && (!tieneStockDisponible || availableAccountTypes.length === 0)"
-          class="w-full text-center text-[10px] sm:text-xs text-base-content/60 py-2 sm:py-3 px-3 sm:px-4 bg-base-200 rounded-md sm:rounded-lg border border-base-300"
+          class="w-full text-center text-[10px] sm:text-xs text-base-content/60 py-1.5 sm:py-3 px-3 sm:px-4 bg-base-200 rounded-md sm:rounded-lg border border-base-300"
         >
           Sin disponibilidad
         </div>

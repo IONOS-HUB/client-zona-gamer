@@ -10,6 +10,7 @@ import {
   Timestamp
 } from 'firebase/firestore'
 import { db } from '@/config/firebase'
+import type { AccountType } from '@/types/game'
 import type { 
   ComboEmailAccount, 
   ComboSummary, 
@@ -24,8 +25,16 @@ const isLoadingCombos = ref(false)
 const isSyncingCombos = ref(false)
 
 // Constantes para cache
-const CACHE_KEY_PREFIX = 'combos_cache_'
+// v2: incluye stockByAccountType (invalida caches viejos sin ese campo)
+const CACHE_KEY_PREFIX = 'combos_cache_v2_'
 const CACHE_DURATION = 30 * 60 * 1000 // 30 minutos en milisegundos
+
+const crearStockPorTipoVacio = (): Record<AccountType, number> => ({
+  'Principal PS4': 0,
+  'Secundaria PS4': 0,
+  'Principal PS5': 0,
+  'Secundaria PS5': 0
+})
 
 // Funciones de cache
 const getCacheKey = (plataforma: ComboPlatform): string => {
@@ -124,6 +133,8 @@ export function useCombos() {
         let correos: string[] = []
         let comboData: any = null
         let stockCount = 0
+        // Contar slots disponibles por tipo de cuenta
+        const stockByAccountType: Record<AccountType, number> = crearStockPorTipoVacio()
 
         try {
           const correosRef = collection(db, 'combos', plataforma, 'combos', comboId, 'correos')
@@ -139,6 +150,9 @@ export function useCombos() {
               data.cuentas.forEach((cuenta: import('@/types/game').AccountOwner) => {
                 if (cuenta?.hasStock) {
                   stockCount++
+                  if (cuenta.tipo && stockByAccountType[cuenta.tipo] !== undefined) {
+                    stockByAccountType[cuenta.tipo]++
+                  }
                 }
               })
             }
@@ -152,6 +166,13 @@ export function useCombos() {
           console.log(`No se pudo acceder a correos de ${comboId} (usuario no autenticado), usando datos denormalizados`)
           correos = Array.isArray(comboDocData.correos) ? comboDocData.correos : []
           stockCount = typeof comboDocData.stockAccounts === 'number' ? comboDocData.stockAccounts : 0
+          if (comboDocData.stockByAccountType) {
+            (Object.keys(stockByAccountType) as AccountType[]).forEach((tipo) => {
+              if (typeof comboDocData.stockByAccountType[tipo] === 'number') {
+                stockByAccountType[tipo] = comboDocData.stockByAccountType[tipo]
+              }
+            })
+          }
         }
 
         // Convertir ID del combo a nombre legible
@@ -201,6 +222,12 @@ export function useCombos() {
           totalCorreos: correos.length,
           correos,
           stockAccounts: stockCount,
+          // Solo incluir el desglose si se pudo calcular (correos leídos o
+          // denormalizado ya sincronizado); si no, dejarlo undefined para que
+          // la UI use el fallback por versión.
+          stockByAccountType: (stockCount === 0 || Object.values(stockByAccountType).some(n => n > 0))
+            ? stockByAccountType
+            : undefined,
           juegos: juegosCombo,
           juegoReferenciado: comboDocData.juegoReferenciado
         }
@@ -253,7 +280,8 @@ export function useCombos() {
           await setDoc(comboRef, {
             totalCorreos: combo.totalCorreos,
             correos: combo.correos,
-            stockAccounts: combo.stockAccounts ?? 0
+            stockAccounts: combo.stockAccounts ?? 0,
+            ...(combo.stockByAccountType ? { stockByAccountType: combo.stockByAccountType } : {})
           }, { merge: true })
         } catch (error) {
           console.error(`Error persistiendo stock denormalizado de ${combo.id}:`, error)
@@ -400,6 +428,7 @@ export function useCombos() {
 
       const correos: string[] = []
       let stockAccounts = 0
+      const stockByAccountType: Record<AccountType, number> = crearStockPorTipoVacio()
 
       correosSnapshot.docs.forEach((correoDoc) => {
         const data = correoDoc.data()
@@ -408,6 +437,9 @@ export function useCombos() {
           data.cuentas.forEach((cuenta: import('@/types/game').AccountOwner) => {
             if (cuenta?.hasStock) {
               stockAccounts++
+              if (cuenta.tipo && stockByAccountType[cuenta.tipo] !== undefined) {
+                stockByAccountType[cuenta.tipo]++
+              }
             }
           })
         }
@@ -417,7 +449,8 @@ export function useCombos() {
       await setDoc(comboRef, {
         totalCorreos: correos.length,
         correos,
-        stockAccounts
+        stockAccounts,
+        stockByAccountType
       }, { merge: true })
     } catch (error) {
       // No bloquear la operación principal si falla el recálculo de stock

@@ -5,13 +5,14 @@
   import { useCartStore } from '@/stores/cart'
   import { useCurrency } from '@/composables/useCurrency'
   import type { ComboSummary } from '@/types/combo'
-  import type { GameSummary } from '@/types/game'
+  import type { GameSummary, AccountType } from '@/types/game'
+  import { getAvailableAccountTypes, getAccountTypesByVersion } from '@/composables/useAccountTypeSelection'
   import { Package, ChevronLeft, ChevronRight, ArrowRight, Sparkles } from 'lucide-vue-next'
   
   const { combos, isLoadingCombos } = useCombos()
   const cartStore = useCartStore()
   const router = useRouter()
-  const { formatPrice, getLowestPrice } = useCurrency()
+  const { formatPrice, getLowestPrice, getPrice } = useCurrency()
   const currentIndex = ref(0)
   const maxItems = 5
   
@@ -97,8 +98,46 @@
     return getPrecioCombo(combo)
   }
   
+  // Tipo de cuenta elegido por combo (carrusel con varios combos)
+  const tiposSeleccionados = ref<Record<string, AccountType>>({})
+
+  const getTiposDisponibles = (combo: ComboSummary): AccountType[] => getAvailableAccountTypes(combo)
+
+  const getTipoSeleccionado = (combo: ComboSummary): AccountType | null => {
+    const disponibles = getTiposDisponibles(combo)
+    const elegido = tiposSeleccionados.value[combo.id]
+    if (elegido && disponibles.includes(elegido)) return elegido
+    return disponibles[0] ?? null
+  }
+
+  const seleccionarTipo = (combo: ComboSummary, tipo: AccountType): void => {
+    if (getTiposDisponibles(combo).includes(tipo)) {
+      tiposSeleccionados.value = { ...tiposSeleccionados.value, [combo.id]: tipo }
+    }
+  }
+
+  // Precio del tipo seleccionado (o el más bajo si no hay tipo disponible)
+  const getPrecioComboTipo = (combo: ComboSummary): number => {
+    const tipo = getTipoSeleccionado(combo)
+    if (combo.precios && tipo) return getPrice(combo.precios, tipo)
+    return getPrecioComboActual(combo)
+  }
+
+  const isComboEnCarrito = (combo: ComboSummary): boolean => {
+    const tipo = getTipoSeleccionado(combo)
+    return tipo ? cartStore.isInCart(combo.id, tipo) : false
+  }
+
+  const getCantidadEnCarrito = (combo: ComboSummary): number => {
+    const tipo = getTipoSeleccionado(combo)
+    return tipo ? cartStore.getItemQuantity(combo.id, tipo) : 0
+  }
+
   // Agregar combo al carrito (tratándolo como un juego)
   const agregarComboAlCarrito = (combo: ComboSummary): void => {
+    const tipo = getTipoSeleccionado(combo)
+    // Nunca agregar un tipo de cuenta sin stock
+    if (!tipo) return
     const precioCombo = getPrecioComboActual(combo)
     
     // Convertir el combo a formato GameSummary para el carrito
@@ -122,6 +161,7 @@
       isOffert: combo.isOffert || false,
       descuento: calcularDescuento(combo),
       stockAccounts: combo.stockAccounts || 0,
+      stockByAccountType: combo.stockByAccountType,
       totalCorreos: combo.totalCorreos,
       correos: combo.correos || [],
       // Campos adicionales para compatibilidad
@@ -129,8 +169,7 @@
       activo: combo.activo !== false
     }
     
-    // Para combos, usamos Principal PS4 como tipo por defecto, pero el precio es el mismo para todos
-    cartStore.addToCart(comboAsGame, 1, 'Principal PS4')
+    cartStore.addToCart(comboAsGame, 1, tipo)
   }
   
   const handleVerMas = () => {
@@ -355,13 +394,35 @@
                     </div>
                   </div>
 
+                  <!-- Selector de tipo de cuenta (deshabilitado si no hay stock de ese tipo) -->
+                  <div class="grid grid-cols-2 gap-1">
+                    <button
+                      v-for="tipo in getAccountTypesByVersion(combo.version)"
+                      :key="tipo"
+                      type="button"
+                      @click="seleccionarTipo(combo, tipo)"
+                      :disabled="!getTiposDisponibles(combo).includes(tipo)"
+                      :class="[
+                        'w-full px-2 py-1.5 rounded-md text-xs font-bold border transition-all duration-200 touch-manipulation',
+                        !getTiposDisponibles(combo).includes(tipo)
+                          ? 'bg-base-300 text-base-content/40 border-base-300 cursor-not-allowed opacity-60 line-through'
+                          : getTipoSeleccionado(combo) === tipo
+                            ? 'bg-primary text-white border-primary shadow-md'
+                            : 'bg-base-200 text-base-content/60 border-base-300 hover:border-primary/30'
+                      ]"
+                      :title="!getTiposDisponibles(combo).includes(tipo) ? `${tipo} - Sin disponibilidad` : tipo"
+                    >
+                      {{ tipo }}
+                    </button>
+                  </div>
+
                   <!-- Precio -->
                   <div class="bg-base-300 rounded-lg p-2.5">
                     <div class="flex items-center justify-between">
                       <div>
                         <p class="text-xs text-base-content/60 mb-0.5">Precio del Combo</p>
                         <p class="text-xl md:text-2xl font-black text-error">
-                          {{ formatearPrecio(getPrecioComboActual(combo)) }}
+                          {{ formatearPrecio(getPrecioComboTipo(combo)) }}
                         </p>
                       </div>
                       <div v-if="calcularDescuento(combo) > 0" class="badge badge-success gap-1.5 py-3 px-3 text-sm shadow-lg">
@@ -374,18 +435,25 @@
                   </div>
 
                   <!-- Botón agregar -->
+                  <div
+                    v-if="!getTipoSeleccionado(combo)"
+                    class="w-full text-center text-xs text-base-content/60 py-3 bg-base-200 rounded-lg border border-base-300"
+                  >
+                    Sin disponibilidad
+                  </div>
                   <button
+                    v-else
                     @click="agregarComboAlCarrito(combo)"
                     :class="[
                       'btn w-full gap-2 transition-all duration-300 shadow-lg text-sm font-black',
-                      cartStore.isInCart(combo.id) 
+                      isComboEnCarrito(combo)
                         ? 'btn-success text-white hover:scale-105' 
                         : 'btn-error hover:scale-105'
                     ]"
                   >
                     <Package :size="18" />
-                    <span v-if="cartStore.isInCart(combo.id)">
-                      ✓ En Carrito ({{ cartStore.getItemQuantity(combo.id) }})
+                    <span v-if="isComboEnCarrito(combo)">
+                      ✓ En Carrito ({{ getCantidadEnCarrito(combo) }})
                     </span>
                     <span v-else>
                       Agregar al Carrito

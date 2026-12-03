@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, computed, ref } from 'vue'
 import { MessageCircle, Gamepad2, Star, ExternalLink } from 'lucide-vue-next'
 import { useCartStore } from '@/stores/cart'
 import type { GameSummary } from '@/types/game'
+import { getAvailableAccountTypes } from '@/composables/useAccountTypeSelection'
 
 interface Props {
   games: GameSummary[]
@@ -445,8 +446,15 @@ const handleOpenDriveCatalog = () => {
 
 const handleAddToCart = (game: GameSummary | undefined) => {
   if (!game) return
-  
-  cartStore.addToCart(game, 1, 'Principal PS4')
+
+  // Agregar con el primer tipo de cuenta que tenga stock; si no hay ninguno,
+  // llevar al catálogo en vez de agregar un tipo inexistente
+  const tipo = getAvailableAccountTypes(game)[0]
+  if (!tipo) {
+    handleExploreCatalog()
+    return
+  }
+  cartStore.addToCart(game, 1, tipo)
 }
 
 // Handler para resize

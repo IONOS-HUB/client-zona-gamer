@@ -46,6 +46,7 @@ export interface ComboSummary {
   totalCorreos: number
   correos: string[] // Lista de correos asociados
   stockAccounts?: number // Número de cuentas marcadas como stock
+  stockByAccountType?: Record<AccountType, number> // Slots disponibles por tipo de cuenta
   descuento?: number // Porcentaje de descuento (0-100)
   precioOriginal?: number // Precio antes del descuento (legacy)
   rating?: number // Calificación (0-5)
@@ -79,6 +80,7 @@ export interface ComboDocument {
   totalCorreos?: number
   correos?: string[]
   stockAccounts?: number
+  stockByAccountType?: Record<AccountType, number>
 }
 
 export interface ComboFilters {

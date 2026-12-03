@@ -85,6 +85,11 @@ export const useCartStore = defineStore('cart', () => {
 
   // Actions
   const addToCart = (game: GameSummary, quantity: number = 1, accountType: AccountType = 'Principal PS4'): void => {
+    // Defensa: nunca agregar un tipo de cuenta que sabemos que no tiene stock
+    if (game.stockByAccountType && (game.stockByAccountType[accountType] ?? 0) <= 0) {
+      console.warn(`[cart] ${game.nombre}: sin stock de ${accountType}, no se agrega al carrito`)
+      return
+    }
     const existingItem = items.value.find(item => 
       item.id === game.id && item.selectedAccountType === accountType
     )
